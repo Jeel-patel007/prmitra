@@ -1,0 +1,32 @@
+x-app: &app
+  build: ./backend
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://prmitra:prmitra@db/prmitra
+    REDIS_URL: redis://redis:6379/0
+    GITHUB_PRIVATE_KEY_PATH: /run/secrets/github_key
+  secrets: [github_key]
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  restart: unless-stopped
+services:
+  api:
+    <<: *app
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+  worker:
+    <<: *app
+    command: celery -A app.worker.celery worker --concurrency=1 --loglevel=info
+    depends_on: [api, redis]
+  redis:
+    image: redis:7-alpine
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: prmitra, POSTGRES_PASSWORD: prmitra, POSTGRES_DB: prmitra}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "prmitra"], interval: 3s, retries: 10}
+secrets:
+  github_key: {file: ./github-key.pem}
+volumes:
+  pgdata:
